@@ -4,16 +4,14 @@ from sonolus.script.archetype import PlayArchetype, callback
 from sonolus.script.array import Array, Dim
 from sonolus.script.containers import ArraySet
 from sonolus.script.globals import level_memory
-from sonolus.script.iterator import maybe_next
-from sonolus.script.runtime import Touch, time, touches
+from sonolus.script.runtime import Touch, touches
 
 from sekai.lib import archetype_names
-from sekai.lib.layout import DynamicLayout, segment_closeness_score
-from sekai.lib.note import is_flick, is_head
+from sekai.lib.layout import tap_priority
+from sekai.lib.note import is_head
 from sekai.play import note
 
 INPUT_SLOTS = 16
-INPUT_SCORE_TIME_SCALE = 0.05
 
 
 @level_memory
@@ -32,25 +30,14 @@ def is_allowed_empty(touch: Touch) -> bool:
 class InputManager(PlayArchetype):
     name = archetype_names.INPUT_MANAGER
 
-    @callback(order=-1)
+    @callback(order=-2)
     def update_sequential(self):
+        InputState.disallowed_empty_touches.clear()
         note.NoteMemory.active_tap_input_notes.clear()
 
     @callback(order=-1)
     def touch(self):
-        update_input_state()
         preassign_taps()
-
-
-def update_input_state():
-    old_disallowed_empty_touches = +InputState.disallowed_empty_touches
-    InputState.disallowed_empty_touches.clear()
-    for existing_id in old_disallowed_empty_touches:
-        maybe_touch = maybe_next(touch for touch in touches() if touch.id == existing_id)
-        if maybe_touch.is_nothing:
-            continue
-        touch = maybe_touch.get()
-        disallow_empty(touch)
 
 
 def preassign_taps():
@@ -82,10 +69,9 @@ def preassign_taps():
                     continue
                 if touch.time not in target_note.unadjusted_input_interval:
                     continue
-                score = (
-                    segment_closeness_score(touch.position, target_note.hitbox.target) / DynamicLayout.w_scale
-                    + (time() - target_note.target_time) / INPUT_SCORE_TIME_SCALE
-                )
+                if preferred[i] != -1 and target_note.target_time > active[preferred[i]].get().target_time:
+                    break
+                score = tap_priority(touch.position, target_note.hitbox.target)
                 if preferred[i] == -1 or score > scores[i]:
                     scores[i] = score
                     preferred[i] = note_i
@@ -108,8 +94,7 @@ def preassign_taps():
             if not is_best:
                 continue
             touch = touches()[i]
-            if not is_flick(target_note.kind):
-                disallow_empty(touch)
+            disallow_empty(touch)
             target_note.captured_touch_id = touch.id
             if is_head(target_note.kind):
                 for ref in active:

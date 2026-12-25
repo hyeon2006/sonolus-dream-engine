@@ -6,8 +6,7 @@ from sonolus.script.archetype import EntityRef, PlayArchetype, callback, entity_
 from sonolus.script.effect import LoopedEffectHandle
 from sonolus.script.interval import Interval, lerp, remap_clamped, unlerp_clamped
 from sonolus.script.particle import ParticleHandle
-from sonolus.script.runtime import input_offset, offset_adjusted_time, time, touches
-from sonolus.script.timing import beat_to_time
+from sonolus.script.runtime import delta_time, input_offset, offset_adjusted_time, time, touches
 
 from sekai.debug import DISABLE_NOTES
 from sekai.lib import archetype_names
@@ -40,8 +39,6 @@ from sekai.lib.options import Options
 from sekai.lib.streams import Streams
 from sekai.lib.timescale import group_hide_notes, update_timescale_group
 from sekai.play import input_manager, note
-
-START_LENIENCY_BEATS = 0.5
 
 
 class Connector(PlayArchetype):
@@ -151,15 +148,15 @@ class Connector(PlayArchetype):
                     CONNECTOR_LENIENCY,
                 )
                 bounds = self.active_connector_info.input_bounds
+                held = is_fake_active_connector(self.kind)
                 for touch in touches():
-                    if not touch.ended and bounds.contains_point(touch.position):
-                        input_manager.disallow_empty(touch)
-                        if not self.active_connector_info.is_active:
-                            self.active_connector_info.active_start_time = time()
-                        self.active_connector_info.last_active_time = time()
-                        break
-                if is_fake_active_connector(self.kind):
-                    if not self.active_connector_info.is_active:
+                    if touch.ended or not bounds.contains_point(touch.position):
+                        continue
+                    input_manager.disallow_empty(touch)
+                    if touch.started or self.active_head.is_despawned:
+                        held = True
+                if held:
+                    if self.active_connector_info.last_active_time < time() - delta_time() - 1e-6:
                         self.active_connector_info.active_start_time = time()
                     self.active_connector_info.last_active_time = time()
             if time() in self.visual_active_interval:
@@ -181,10 +178,7 @@ class Connector(PlayArchetype):
                 active_head = self.active_head
                 if time() < active_head.target_time:
                     visual_state = ConnectorVisualState.WAITING
-                elif (
-                    offset_adjusted_time() < beat_to_time(active_head.beat + START_LENIENCY_BEATS)
-                    or self.active_connector_info.is_active
-                ):
+                elif self.active_connector_info.is_active:
                     visual_state = ConnectorVisualState.ACTIVE
                 else:
                     visual_state = ConnectorVisualState.INACTIVE

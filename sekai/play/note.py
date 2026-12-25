@@ -15,12 +15,13 @@ from sonolus.script.archetype import (
 )
 from sonolus.script.array import Dim
 from sonolus.script.bucket import Bucket, Judgment
-from sonolus.script.containers import VarArray
+from sonolus.script.containers import ArrayMap, VarArray
 from sonolus.script.globals import level_memory
 from sonolus.script.interval import Interval, lerp, remap_clamped, unlerp_clamped
 from sonolus.script.quad import Quad
 from sonolus.script.runtime import Touch, delta_time, input_offset, offset_adjusted_time, time, touches
 from sonolus.script.timing import beat_to_time
+from sonolus.script.vec import Vec2
 
 from sekai.debug import DISABLE_NOTES
 from sekai.lib import archetype_names
@@ -31,7 +32,6 @@ from sekai.lib.layout import (
     IDENTITY_AFFINE_TRANSFORM,
     FlickDirection,
     Hitbox,
-    Layout,
     compute_hitbox,
     progress_to,
     static_layout_transform,
@@ -65,9 +65,15 @@ from sekai.lib.timescale import (
     update_timescale_group,
 )
 from sekai.play import input_manager
-from sekai.play.common import PlayLevelMemory
+from sekai.play.common import FLICK_DISTANCE_SQUARED
 
 DEFAULT_BEST_TOUCH_TIME = -1e8
+FlickOrigins = ArrayMap[int, Vec2, Dim[16]]
+
+
+def moved_far_enough(origin: Vec2, position: Vec2) -> bool:
+    delta = position - origin
+    return delta.dot(delta) >= FLICK_DISTANCE_SQUARED
 
 
 class BaseNote(PlayArchetype):
@@ -103,6 +109,8 @@ class BaseNote(PlayArchetype):
     captured_touch_id: int = shared_memory()
 
     active_connector_info: ActiveConnectorInfo = shared_memory()
+
+    flick_origins: FlickOrigins = entity_memory()
 
     # For trace early touches
     best_touch_time: float = entity_memory()
@@ -200,10 +208,6 @@ class BaseNote(PlayArchetype):
 
         update_timescale_group(self.timescale_group)
 
-        if is_flick(self.kind) and self.best_touch_time != DEFAULT_BEST_TOUCH_TIME:
-            # Keep empty tap sounds suppressed while an early flick awaits completion.
-            PlayLevelMemory.last_flick_sfx_time = time()
-
         if self.should_complete_early_input():
             self.complete()
             return
@@ -216,7 +220,11 @@ class BaseNote(PlayArchetype):
             NoteMemory.active_tap_input_notes.append(self.ref())
 
     def should_complete_early_input(self) -> bool:
-        return self.best_touch_time != DEFAULT_BEST_TOUCH_TIME and offset_adjusted_time() >= self.target_time
+        if self.best_touch_time == DEFAULT_BEST_TOUCH_TIME:
+            return False
+        if is_flick(self.kind):
+            return offset_adjusted_time() > self.target_time - 0.5 / 60
+        return offset_adjusted_time() >= self.target_time
 
     def touch(self):
         if not self.is_scored:
@@ -335,28 +343,34 @@ class BaseNote(PlayArchetype):
             self.best_touch_time = offset_adjusted_time()
 
     def handle_trace_flick_input(self):
-        if time() > self.input_interval.end:
+        if time() > self.input_interval.end or self.best_touch_time != DEFAULT_BEST_TOUCH_TIME:
             return
         has_flick = False
+        previous = +self.flick_origins
+        self.flick_origins.clear()
         for touch in touches():
-            if not self.check_touch_is_eligible_for_trace_flick(touch):
+            if touch.ended:
                 continue
-            has_flick = True
-        if not has_flick:
-            return
-        PlayLevelMemory.last_flick_sfx_time = time()
-        if offset_adjusted_time() >= self.target_time:
-            if offset_adjusted_time() - delta_time() <= self.target_time <= offset_adjusted_time():
+            inside = self.hitbox.bounds.contains_point(touch.position)
+            if inside:
+                input_manager.disallow_empty(touch)
+            if self.flick_origins.is_full():
+                continue
+            if not touch.started and touch.id in previous:
+                origin = previous[touch.id]
+                self.flick_origins[touch.id] = origin
+                if inside and moved_far_enough(origin, touch.position):
+                    has_flick = True
+            elif inside:
+                self.flick_origins[touch.id] = touch.position
+        if has_flick:
+            self.best_touch_time = self.target_time
+            if self.should_complete_early_input():
                 self.complete()
-            else:
-                self.judge(offset_adjusted_time())
-            return
-        current_abs_error = abs(self.best_touch_time - self.target_time)
-        incoming_abs_error = abs(offset_adjusted_time() - self.target_time)
-        if incoming_abs_error < current_abs_error:
-            self.best_touch_time = offset_adjusted_time()
 
     def handle_tick_input(self):
+        if time() > self.input_interval.end:
+            return
         has_touch = False
         for touch in touches():
             if not self.hitbox.bounds.contains_point(touch.position):
@@ -411,16 +425,6 @@ class BaseNote(PlayArchetype):
         # Note that this does not check the time, since time may not be updated if the touch is stationary.
         return self.hitbox.bounds.contains_point(touch.position)
 
-    def check_touch_is_eligible_for_trace_flick(self, touch: Touch) -> bool:
-        return (
-            touch.time >= self.unadjusted_input_interval.start
-            and touch.speed >= Layout.flick_speed_threshold
-            and (
-                self.hitbox.bounds.contains_point(touch.position)
-                or self.hitbox.bounds.contains_point(touch.prev_position)
-            )
-        )
-
     def judge(self, actual_time: float):
         judgment = self.judgment_window.judge(actual_time, self.target_time)
         error = self.judgment_window.good.clamp(actual_time - self.target_time)
@@ -430,7 +434,6 @@ class BaseNote(PlayArchetype):
             self.result.bucket_value = error * WINDOW_SCALE
         self.despawn = True
         self.should_play_hit_effects = judgment != Judgment.MISS
-        self.post_judge()
 
     def complete(self):
         self.result.judgment = Judgment.PERFECT
@@ -439,7 +442,6 @@ class BaseNote(PlayArchetype):
             self.result.bucket_value = 0
         self.despawn = True
         self.should_play_hit_effects = True
-        self.post_judge()
 
     def complete_damage(self):
         self.result.judgment = Judgment.PERFECT
@@ -448,7 +450,6 @@ class BaseNote(PlayArchetype):
             self.result.bucket_value = 0
         self.despawn = True
         self.should_play_hit_effects = True
-        # Ideally we'd call post_judge here, but this is called in update_parallel. Not a big deal.
 
     def fail_late(self, accuracy: float | None = None):
         if accuracy is None:
@@ -463,11 +464,6 @@ class BaseNote(PlayArchetype):
         self.result.accuracy = 0.125
         self.despawn = True
         self.should_play_hit_effects = True
-        self.post_judge()
-
-    def post_judge(self):
-        if self.should_play_hit_effects and is_flick(self.kind):
-            PlayLevelMemory.last_flick_sfx_time = time()
 
     @property
     def progress(self) -> float:

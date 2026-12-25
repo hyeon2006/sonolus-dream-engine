@@ -12,7 +12,6 @@ from sonolus.script.runtime import time
 from sonolus.script.sprite import Sprite
 from sonolus.script.timing import beat_to_time
 
-from sekai.lib.buckets import SLIDE_TICK_JUDGMENT_WINDOW
 from sekai.lib.ease import EaseType, ease
 from sekai.lib.effect import Effects, first_available_effect
 from sekai.lib.layer import (
@@ -845,7 +844,7 @@ class ActiveConnectorInfo(Record):
 
     @property
     def is_active(self) -> bool:
-        return self.last_active_time >= (SLIDE_TICK_JUDGMENT_WINDOW.perfect + time()).start
+        return self.last_active_time == time()
 
 
 def update_circular_connector_particle(

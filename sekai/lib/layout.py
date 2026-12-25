@@ -71,7 +71,6 @@ class Layout:
     approach_start: float
     cover_progress: float
     cutoff_progress: float
-    flick_speed_threshold: float
     judgment_line_y_offset: float
 
 
@@ -181,8 +180,6 @@ def init_layout():
     Layout.cutoff_progress = hidden_progress(Options.hidden) if Options.hidden else DEFAULT_APPROACH_CUTOFF
 
     refresh_layout()
-
-    Layout.flick_speed_threshold = 2 * DynamicLayout.w_scale
 
 
 def test_aspect_active() -> bool:
@@ -836,10 +833,15 @@ def compute_hitbox(
     )
 
 
-def segment_closeness_score(p: Vec2, seg: HitboxTarget) -> float:
-    d = seg.r - seg.l
-    t = clamp((p - seg.l).dot(d) / d.dot(d), 0.0, 1.0)
-    return -(p - (seg.l + d * t)).magnitude
+def tap_priority(p: Vec2, seg: HitboxTarget) -> float:
+    axis = seg.r - seg.l
+    width = axis.magnitude
+    if width == 0:
+        return -(p - seg.l).magnitude
+    distance = abs((p - (seg.l + seg.r) * 0.5).dot(axis)) / width
+    if distance <= width * 0.5:
+        return 1 / (1 + distance)
+    return -distance
 
 
 def layout_lane_area(l: float, r: float) -> Quad:
