@@ -42,22 +42,24 @@ class InputManager(PlayArchetype):
 
 def preassign_taps():
     active = note.NoteMemory.active_tap_input_notes
+    touch_count = min(INPUT_SLOTS, len(touches()))
+    if not touch_count or not len(active):
+        return
     active.sort(key=lambda ref: ref.get().target_time)
 
     input_assigned = +Array[bool, Dim[INPUT_SLOTS]]
-    for i in range(INPUT_SLOTS):
-        if i >= len(touches()) or not touches()[i].started:
-            input_assigned[i] = True
+    for i in range(touch_count):
+        input_assigned[i] = not touches()[i].started
 
     scores = +Array[float, Dim[INPUT_SLOTS]]
     preferred = +Array[int, Dim[INPUT_SLOTS]]
 
-    for _ in range(INPUT_SLOTS):
-        for i in range(INPUT_SLOTS):
+    for _ in range(touch_count):
+        for i in range(touch_count):
             scores[i] = 0.0
             preferred[i] = -1
 
-        for i in range(INPUT_SLOTS):
+        for i in range(touch_count):
             if input_assigned[i]:
                 continue
             touch = touches()[i]
@@ -77,7 +79,7 @@ def preassign_taps():
                     preferred[i] = note_i
 
         any_assigned = False
-        for i in range(INPUT_SLOTS):
+        for i in range(touch_count):
             note_i = preferred[i]
             if note_i < 0:
                 continue
@@ -85,7 +87,7 @@ def preassign_taps():
             if target_note.captured_touch_id != 0:
                 continue
             is_best = True
-            for j in range(INPUT_SLOTS):
+            for j in range(touch_count):
                 if j == i or preferred[j] != note_i:
                     continue
                 if scores[j] > scores[i] or (scores[j] == scores[i] and j < i):

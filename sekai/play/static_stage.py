@@ -6,7 +6,7 @@ from sonolus.script.interval import clamp
 from sonolus.script.runtime import offset_adjusted_time, touches
 
 from sekai.lib import archetype_names
-from sekai.lib.layout import IDENTITY_AFFINE_TRANSFORM, layout_lane_area, refresh_layout, touch_to_lane
+from sekai.lib.layout import IDENTITY_AFFINE_TRANSFORM, layout_lane_area, touch_to_lane
 from sekai.lib.stage import draw_stage_and_accessories, play_lane_hit_effects
 from sekai.lib.streams import Streams
 from sekai.play import input_manager
@@ -25,10 +25,6 @@ class StaticStage(PlayArchetype):
 
     def should_spawn(self) -> bool:
         return True
-
-    @callback(order=-2)
-    def update_sequential(self):
-        refresh_layout()
 
     @callback(order=3)
     def touch(self):

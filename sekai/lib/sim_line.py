@@ -28,9 +28,22 @@ def draw_sim_line(
     if (left_visual_progress < 1 < right_visual_progress) or (left_visual_progress > 1 > right_visual_progress):
         return
 
+    progress_diff = abs(left_visual_progress - right_visual_progress)
+    fade_alpha = unlerp_clamped(1, 0.5, progress_diff)
+    a = (
+        min(
+            get_alpha(left_target_time) * left_note_alpha,
+            get_alpha(right_target_time) * right_note_alpha,
+            1.0,
+        )
+        * fade_alpha
+    )
+    if a <= 0:
+        return
+
     adj_left_progress = clamp(left_visual_progress, DynamicLayout.progress_start, DynamicLayout.progress_cutoff)
     adj_right_progress = clamp(right_visual_progress, DynamicLayout.progress_start, DynamicLayout.progress_cutoff)
-    if abs(left_visual_progress - right_visual_progress) > 1e-6:
+    if progress_diff > 1e-6:
         adj_left_frac = unlerp(left_visual_progress, right_visual_progress, adj_left_progress)
         adj_right_frac = unlerp(left_visual_progress, right_visual_progress, adj_right_progress)
         adj_left_lane = lerp(left_lane, right_lane, adj_left_frac)
@@ -50,17 +63,5 @@ def draw_sim_line(
         left_transform,
         right_transform,
     )
-    progress_diff = abs(left_visual_progress - right_visual_progress)
-    fade_alpha = unlerp_clamped(1, 0.5, progress_diff)
     z = get_z(LAYER_SIM_LINE, (left_target_time + right_target_time) / 2, (left_lane + right_lane) / 2)
-    a = (
-        min(
-            get_alpha(left_target_time) * left_note_alpha,
-            get_alpha(right_target_time) * right_note_alpha,
-            1.0,
-        )
-        * fade_alpha
-    )
-    if a <= 0:
-        return
     ActiveSkin.sim_line.draw(layout, z=z.tuple, a=a)

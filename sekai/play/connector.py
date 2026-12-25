@@ -138,7 +138,9 @@ class Connector(PlayArchetype):
         update_timescale_group(self.tail.timescale_group)
         update_timescale_group(self.segment_head.timescale_group)
 
-        if self.active_head_ref.index > 0:
+        if self.active_head_ref.index > 0 and time() >= min(
+            self.input_active_interval.start, self.visual_active_interval.start
+        ):
             if time() in self.input_active_interval:
                 self.active_connector_info.input_bounds @= note.compute_slide_input_bounds(
                     self.ease_type,
@@ -168,6 +170,8 @@ class Connector(PlayArchetype):
                 self.active_connector_info.connector_kind = ConnectorKind.NONE
 
     def update_parallel(self):
+        if self.despawn:
+            return
         self.draw_hitbox()
         if time() < self.visual_active_interval.end or is_guide_connector(self.kind):
             head = self.head

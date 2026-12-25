@@ -7,7 +7,7 @@ from sonolus.script.vec import Vec2
 
 from sekai.lib import connector as connector_lib
 from sekai.lib.layout import HitboxTarget, tap_priority
-from sekai.lib.note import NoteKind
+from sekai.lib.note import NoteKind, get_attach_frac
 from sekai.play import connector, input_manager, note
 
 
@@ -37,6 +37,17 @@ def assign(notes, fingers):
 
 
 class TestDreamInput(TestCase):
+    def test_attachment_progress(self):
+        assert get_attach_frac(1, 1, 1) == 0.5
+        assert get_attach_frac(1, 3, 1.5) == 0.25
+        assert get_attach_frac(1, 3, 4) == 1
+
+    def test_no_input(self):
+        target = tap(1, 0)
+        assign([target], [])
+        assign([], [finger(1, 0, started=True)])
+        assert target.captured_touch_id == 0
+
     def test_earliest_chord_first(self):
         early, late = tap(0.99, 1.9), tap(1, 0)
         assign([late, early], [finger(1, 0, started=True)])

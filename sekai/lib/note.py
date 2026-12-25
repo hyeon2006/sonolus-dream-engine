@@ -203,6 +203,12 @@ def get_visual_spawn_time(
     )
 
 
+def get_attach_frac(start: float, end: float, target: float) -> float:
+    if abs(start - end) < 1e-6:
+        return 0.5
+    return remap_clamped(start, end, 0.0, 1.0, target)
+
+
 def get_attach_params(
     ease_type: EaseType,
     head_lane: float,
@@ -213,10 +219,7 @@ def get_attach_params(
     tail_target_time: float,
     target_time: float,
 ):
-    if abs(head_target_time - tail_target_time) < 1e-6:
-        frac = 0.5
-    else:
-        frac = remap_clamped(head_target_time, tail_target_time, 0.0, 1.0, target_time)
+    frac = get_attach_frac(head_target_time, tail_target_time, target_time)
     eased_frac = ease(ease_type, frac)
     lane = lerp(head_lane, tail_lane, eased_frac)
     size = lerp(head_size, tail_size, eased_frac)

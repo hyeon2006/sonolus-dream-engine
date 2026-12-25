@@ -4,7 +4,7 @@ from enum import IntEnum
 from math import atan, ceil, floor, log, pi
 
 from sonolus.script.debug import static_error
-from sonolus.script.globals import level_data, level_memory
+from sonolus.script.globals import level_data
 from sonolus.script.interval import clamp, lerp, remap, unlerp
 from sonolus.script.num import Num
 from sonolus.script.quad import Quad, QuadLike, Rect
@@ -74,7 +74,7 @@ class Layout:
     judgment_line_y_offset: float
 
 
-@level_memory
+@level_data
 class DynamicLayout:
     t: float
     w_scale: float

@@ -31,6 +31,7 @@ from sekai.lib.note import (
     NoteKind,
     draw_hitbox_overlay,
     draw_note,
+    get_attach_frac,
     get_attach_params,
     get_leniency,
     get_note_bucket,
@@ -85,6 +86,7 @@ class WatchBaseNote(WatchArchetype):
     active_connector_info: ActiveConnectorInfo = shared_memory()
 
     hitbox: Hitbox = shared_memory()
+    head_ease_frac: float = entity_data()
     attach_eased_frac: float = shared_memory()
 
     end_time: float = imported()
@@ -128,21 +130,14 @@ class WatchBaseNote(WatchArchetype):
             attach_head.init_data()
             attach_tail.init_data()
             self.connector_ease = attach_head.connector_ease
-            self.attach_eased_frac = ease(
-                self.connector_ease, unlerp_clamped(attach_head.target_time, attach_tail.target_time, self.target_time)
+            self.head_ease_frac = get_attach_frac(attach_head.target_time, attach_tail.target_time, self.target_time)
+            self.attach_eased_frac = ease(self.connector_ease, self.head_ease_frac)
+            self.lane = lerp(
+                attach_head._basic_visual_lane_at(self.target_time),
+                attach_tail._basic_visual_lane_at(self.target_time),
+                self.attach_eased_frac,
             )
-            lane, size = get_attach_params(
-                ease_type=attach_head.connector_ease,
-                head_lane=attach_head._basic_visual_lane_at(self.target_time),
-                head_size=attach_head.size,
-                head_target_time=attach_head.target_time,
-                tail_lane=attach_tail._basic_visual_lane_at(self.target_time),
-                tail_size=attach_tail.size,
-                tail_target_time=attach_tail.target_time,
-                target_time=self.target_time,
-            )
-            self.lane = lane
-            self.size = size
+            self.size = lerp(attach_head.size, attach_tail.size, self.attach_eased_frac)
             self.visual_start_time = min(attach_head.visual_start_time, attach_tail.visual_start_time)
             self.start_time = self.visual_start_time
         if self.is_scored:
@@ -288,8 +283,7 @@ class WatchBaseNote(WatchArchetype):
                 else unlerp_clamped(attach_head.target_time, attach_tail.target_time, time())
             )
             tail_frac = 1.0
-            frac = unlerp_clamped(attach_head.target_time, attach_tail.target_time, self.target_time)
-            return remap_clamped(head_frac, tail_frac, head_progress, tail_progress, frac)
+            return remap_clamped(head_frac, tail_frac, head_progress, tail_progress, self.head_ease_frac)
         else:
             return progress_to(
                 self.target_scaled_time,
@@ -302,22 +296,8 @@ class WatchBaseNote(WatchArchetype):
         return self.progress
 
     @property
-    def head_ease_frac(self) -> float:
-        if self.is_attached:
-            return unlerp_clamped(
-                self.attach_head_ref.get().target_time, self.attach_tail_ref.get().target_time, self.target_time
-            )
-        else:
-            return 0.0
-
-    @property
     def tail_ease_frac(self) -> float:
-        if self.is_attached:
-            return unlerp_clamped(
-                self.attach_head_ref.get().target_time, self.attach_tail_ref.get().target_time, self.target_time
-            )
-        else:
-            return 1.0
+        return self.head_ease_frac if self.is_attached else 1.0
 
     @property
     def effective_attach_head(self) -> WatchBaseNote:
